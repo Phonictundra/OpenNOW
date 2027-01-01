@@ -40,6 +40,7 @@
 #include <QProcess>
 #include <QPointer>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -60,6 +61,12 @@ using namespace Qt::StringLiterals;
 
 namespace {
 constexpr auto TeardownDeadline = std::chrono::seconds(10);
+
+// Startup stall probe phases: 0 before-qml-load, 1 qml-load, 2 prepare-window,
+// 3 graphics-applyto, 4 hdr-attach, 5 acceptance-prepare, 6 show-window,
+// 7 post-show, 8 event-loop, 9 after-first-frame. The probe timer logs any
+// GUI-thread gap >= 250ms together with the phase that was in progress.
+std::atomic<int> g_startupProbePhase{0};
 
 void armTeardownDeadline(int exitCode)
 {
@@ -394,17 +401,57 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,
                      &application, [] { QCoreApplication::exit(EXIT_FAILURE); },
                      Qt::QueuedConnection);
+    g_startupProbePhase.store(1);
+#ifdef OPENNOW_EMBEDDED_STREAMER
+    {
+        auto *probeTimer = new QTimer(&application);
+        probeTimer->setTimerType(Qt::PreciseTimer);
+        probeTimer->setInterval(10);
+        auto lastProbeNs = std::make_shared<std::atomic<qint64>>(0);
+        QObject::connect(probeTimer, &QTimer::timeout,
+                         [&nativeStreamRuntime, lastProbeNs, &startupTimer]() {
+            const qint64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            const qint64 previous = lastProbeNs->exchange(now);
+            if (!previous)
+                return;
+            const qint64 gapMs = (now - previous) / 1000000 - 10;
+            if (gapMs >= 250) {
+                nativeStreamRuntime.logRenderDiagnostic(QStringLiteral(
+                    "ui-stall-probe gapMs=%1 elapsedMs=%2 phase=%3")
+                    .arg(gapMs).arg(startupTimer.elapsed()).arg(g_startupProbePhase.load()));
+            }
+        });
+        probeTimer->start();
+    }
+#endif
     engine.loadFromModule(u"OpenNOW"_s, u"Main"_s);
     auto *rootWindow = engine.rootObjects().isEmpty() ? nullptr
         : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+#ifdef OPENNOW_EMBEDDED_STREAMER
+    if (rootWindow) {
+        QObject::connect(rootWindow, &QWindow::frameSwapped, &application,
+                         [&nativeStreamRuntime, &startupTimer]() {
+            static std::atomic<bool> firstFrameLogged{false};
+            if (firstFrameLogged.exchange(true))
+                return;
+            g_startupProbePhase.store(9);
+            nativeStreamRuntime.logRenderDiagnostic(QStringLiteral(
+                "startup-first-frame elapsedMs=%1").arg(startupTimer.elapsed()));
+        });
+    }
+#endif
+    g_startupProbePhase.store(2);
     if (!WindowTheme::prepareWindow(rootWindow)) {
         qCritical("Could not establish window decoration ownership before native surface creation");
         return EXIT_FAILURE;
     }
+    g_startupProbePhase.store(3);
     if (!graphicsDevices.applyTo(rootWindow)) {
         qCritical("Could not select the graphics adapter before scene-graph initialization");
         return EXIT_FAILURE;
     }
+    g_startupProbePhase.store(4);
     // Qt's grabWindow path interprets HDR swapchain readback as 8-bit pixels.
     // Only explicit SDR smoke captures bypass HDR negotiation; production and
     // ordinary HDR acceptance workloads retain the native output path.
@@ -446,11 +493,14 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
         return EXIT_FAILURE;
     }
 #endif
+    g_startupProbePhase.store(5);
     if (acceptance->prepareWindow() != EXIT_SUCCESS) return EXIT_FAILURE;
+    g_startupProbePhase.store(6);
     if (rootWindow && arguments.contains(u"--fullscreen"_s)) rootWindow->showFullScreen();
     else if (rootWindow && arguments.contains(u"--maximized"_s)) rootWindow->showMaximized();
     else if (rootWindow && !rootWindow->isVisible()) rootWindow->show();
     const auto qmlReadyMs = startupTimer.elapsed();
+    g_startupProbePhase.store(7);
     controller.handleArguments(arguments);
     QObject::connect(&controller, &AppController::activationRequested,
                      &engine, [&engine] {
@@ -489,6 +539,8 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
 
     if (acceptance->startWorkload() != EXIT_SUCCESS) return EXIT_FAILURE;
 
+    if (g_startupProbePhase.load() < 8)
+        g_startupProbePhase.store(8);
     const auto exitCode = application.exec();
     auto *qmlCoreClient = engine.rootContext()->contextProperty(u"CoreClient"_s).value<QObject *>();
     const auto requestedQuitCompleted = rootWindow && rootWindow->property("sessionQuitStopping").toBool()
