@@ -302,7 +302,7 @@ impl StoreCache {
             }
             Err(error) => {
                 if !matches!(
-                    error.code.as_str(),
+                    error.code,
                     "cancelled" | "stale_account" | "http_unauthorized"
                 ) {
                     if let Some(mut value) = read_raw(false) {
