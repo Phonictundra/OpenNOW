@@ -430,7 +430,7 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
         : qobject_cast<QQuickWindow *>(engine.rootObjects().first());
 #ifdef OPENNOW_EMBEDDED_STREAMER
     if (rootWindow) {
-        QObject::connect(rootWindow, &QWindow::frameSwapped, &application,
+        QObject::connect(rootWindow, &QQuickWindow::frameSwapped, &application,
                          [&nativeStreamRuntime, &startupTimer]() {
             static std::atomic<bool> firstFrameLogged{false};
             if (firstFrameLogged.exchange(true))
