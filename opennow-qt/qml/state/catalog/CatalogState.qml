@@ -19,6 +19,9 @@ QtObject {
     readonly property bool catalogInitialLoading: catalogGames.length === 0 && (catalogState === "idle" || catalogBusy)
     property string catalogSource: "public"
     property string catalogRequestId: ""
+    // Set only for server-push refreshes: bypasses the core's cached library
+    // pages for one traversal so pushes are never served yesterday's copy.
+    property bool libraryForceRefresh: false
     property bool catalogComplete: false
     property string catalogError: ""
     property string catalogNextCursor: ""
@@ -476,9 +479,16 @@ QtObject {
         if (catalogState === "idle") refreshCatalog(searchQuery)
     }
 
-    function refreshCatalog(searchQuery) {
+    function refreshCatalogForPush() {
+        root.libraryForceRefresh = true
+        refreshCatalog("", true)
+    }
+
+    function refreshCatalog(searchQuery, forceRefresh) {
         if (!ready || catalogBusy)
             return
+        if (forceRefresh !== true)
+            root.libraryForceRefresh = false
         catalogState = catalogGames.length > 0 ? "refreshing" : "loading"
         catalogError = ""
         catalogSource = signedIn ? "account-library" : "public"
@@ -503,7 +513,8 @@ QtObject {
         libraryPageTimer.stop()
         catalogRequestId = coreClient.request("catalog.library.list", {
             limit: 100, cursor: catalogNextCursor, traversalId: catalogTraversalId,
-            catalogRevision: catalogRevision, catalogContext: catalogContext
+            catalogRevision: catalogRevision, catalogContext: catalogContext,
+            refresh: root.libraryForceRefresh
         }, 30000)
         if (catalogRequestId === "") failCatalog(qsTr("The library request could not start. Try again."))
     }

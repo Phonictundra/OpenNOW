@@ -221,6 +221,101 @@ impl StoreCache {
         Ok(value)
     }
 
+    /// Page cache for account-library traversals: serve the last successful
+    /// page instantly while it is fresh, fall back to the stale copy when a
+    /// refresh fails, and never fail a good fetch because of cache bounds.
+    /// Unlike `load_with_policy`, writes are best-effort and reads accept a
+    /// plain games-page shape (the store-page validator rejects library
+    /// pages whose final page carries no `nextCursor`).
+    pub fn load_cached_page(
+        &self,
+        scope: &Value,
+        key: &Value,
+        ttl_ms: u64,
+        refresh: bool,
+        fetch: impl FnOnce() -> Result<Value, ServiceError>,
+    ) -> Result<Value, ServiceError> {
+        crate::requests::check()?;
+        let prefix = format!("{}-", digest(scope));
+        let path = self.root.join(format!("{prefix}{}.json", digest(key)));
+        let read_raw = |fresh_only: bool| -> Option<Value> {
+            let file = File::open(&path).ok()?;
+            if !file.metadata().ok()?.is_file() {
+                return None;
+            }
+            let mut bytes = Vec::new();
+            file.take(PANEL_CACHE_BUDGET as u64 + 1)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            if bytes.len() > PANEL_CACHE_BUDGET {
+                return None;
+            }
+            let value: Value = serde_json::from_slice(&bytes).ok()?;
+            if !value["games"].is_array() || !value["hasNextPage"].is_boolean() {
+                return None;
+            }
+            if fresh_only && value["expiresAt"].as_u64()? <= now_ms() {
+                return None;
+            }
+            Some(value)
+        };
+        if !refresh {
+            if let Some(mut value) = read_raw(true) {
+                value["cacheHit"] = Value::Bool(true);
+                return Ok(value);
+            }
+        }
+        let epoch = *self.epoch.lock().expect("Store cache poisoned");
+        let fetch_lock = {
+            let mut fetches = self.fetches.lock().expect("Store fetches poisoned");
+            fetches.retain(|_, lock| lock.strong_count() > 0);
+            let entry = fetches.entry((path.clone(), epoch)).or_default();
+            match entry.upgrade() {
+                Some(lock) => lock,
+                None => {
+                    let lock = Arc::new(Mutex::new(()));
+                    *entry = Arc::downgrade(&lock);
+                    lock
+                }
+            }
+        };
+        let _fetch = crate::store_requests::lock(&fetch_lock)?;
+        if !refresh {
+            if let Some(mut value) = read_raw(true) {
+                value["cacheHit"] = Value::Bool(true);
+                return Ok(value);
+            }
+        }
+        match fetch() {
+            Ok(mut value) => {
+                crate::requests::check()?;
+                value["cacheHit"] = Value::Bool(false);
+                let fetched_at = now_ms();
+                value["fetchedAt"] = serde_json::json!(fetched_at);
+                value["expiresAt"] = serde_json::json!(fetched_at.saturating_add(ttl_ms));
+                let current = self.epoch.lock().expect("Store cache poisoned");
+                if epoch == *current && self.write(&path, &value).is_err() {
+                    eprintln!("store cache: library page could not be persisted");
+                }
+                drop(current);
+                Ok(value)
+            }
+            Err(error) => {
+                if !matches!(
+                    error.code.as_str(),
+                    "cancelled" | "stale_account" | "http_unauthorized"
+                ) {
+                    if let Some(mut value) = read_raw(false) {
+                        value["cacheHit"] = Value::Bool(true);
+                        value["freshness"] = serde_json::json!("stale");
+                        return Ok(value);
+                    }
+                }
+                Err(error)
+            }
+        }
+    }
+
     pub fn local_query(&self, scope: &Value, params: &Value) -> Result<Value, ServiceError> {
         crate::requests::check()?;
         let scope_key = digest(scope);

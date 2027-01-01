@@ -977,6 +977,17 @@ QtObject {
         onTriggered: root.refreshRemoteSessions()
     }
 
+    // Startup account refreshes are spread out so the first frames stay
+    // responsive; the cached library paints immediately in the meantime.
+    property Timer startupAccountWaveTimer: Timer {
+        interval: 2500
+        repeat: false
+        onTriggered: {
+            root.refreshAccountServices()
+            root.refreshRemoteSessions()
+        }
+    }
+
     property Timer antiAfkPulseTimer: Timer {
         interval: 240000
         repeat: true
@@ -1051,13 +1062,20 @@ QtObject {
         } else {
             activeSessionRequestId = CoreClient.request("session.active.get", {})
         }
-        ensureNativeRuntimeReady()
         updaterStateRequestId = CoreClient.request("updater.state.get", {})
         socialCapabilitiesRequestId = CoreClient.request("social.capabilities.get", {})
         refreshCatalog()
     }
 
-    function refreshStreamerDetection() {
+    // The capability probe takes seconds on low-end hardware and is only
+    // needed to play or to show codec support in Settings, so startup uses
+    // the lazy form (probe === false) and never wakes the streamer early.
+    function refreshStreamerDetection(probe) {
+        if (probe === false) {
+            if (nativeRuntimeReady)
+                acceptNativeCapabilities(nativeRuntimeCapabilities)
+            return
+        }
         streamerDetectionMessage = qsTr("Checking native codec support…")
         ensureNativeRuntimeReady()
         if (nativeRuntimeReady)
@@ -1535,7 +1553,7 @@ QtObject {
             return
         switch (String(payload.kind || "")) {
         case "library":
-            catalogOwner.refreshCatalog("")
+            catalogOwner.refreshCatalogForPush()
             break
         case "favorites":
             catalogOwner.refreshFavorites()
@@ -3692,7 +3710,7 @@ QtObject {
         }
         if (changed) {
             Qt.callLater(root.reloadCatalogForSession)
-            if (next) Qt.callLater(root.refreshAccountServices)
+            if (next) root.startupAccountWaveTimer.restart()
         }
         return true
     }
@@ -3859,6 +3877,9 @@ QtObject {
             bugReports.openApp(nativeRuntimeCapabilities)
             if (activeSession && (!streamer || streamer.status === "starting"))
                 Qt.callLater(() => root.startNativeStreamer())
+            if (pendingLaunchParams && !activeSession && streamCreateRequestId === ""
+                    && streamState === "requesting")
+                Qt.callLater(() => root.createPendingSession())
         } else if (pending.operation === "start") {
             streamerStartRequestId = ""
             if (sessionRecoveryPending) return
@@ -4275,7 +4296,7 @@ QtObject {
                 root.resolveDirectLaunch()
                 root.showSavedAccountSelection()
                 root.syncDiscordPresence()
-                root.refreshStreamerDetection()
+                root.refreshStreamerDetection(false)
             } else if (requestId === root.consoleSurfaceRequestId) {
                 settingsOwner.acceptConsoleSurface(result)
             } else if (requestId === root.providersRequestId) {
@@ -4307,9 +4328,7 @@ QtObject {
                 if (root.authSession && root.catalogSource !== "account-library")
                     root.reloadCatalogForSession()
                 if (root.authSession)
-                    root.refreshAccountServices()
-                if (root.authSession)
-                    root.refreshRemoteSessions()
+                    root.startupAccountWaveTimer.restart()
                 else
                     root.remoteSessions = []
                 if (root.coreSessionRestoreId !== "")

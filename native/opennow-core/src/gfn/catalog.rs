@@ -406,7 +406,25 @@ impl GfnService {
             if !page.cursor.is_empty() && params["catalogContext"] != context {
                 return Err(ServiceError { code:"catalog_changed", message:"The catalog route changed. Restart the library refresh.".into() });
             }
-            crate::store_catalog_page::fetch_bounded_page(page.limit, |count| {
+            // Serve the last successful traversal from disk while fresh so
+            // startup does not wait on ten sequential live pages; mutations
+            // bump the catalog revision (part of the scope), and an explicit
+            // refresh (server push) bypasses the fresh hit. Generation is
+            // zeroed so the copy survives across core restarts.
+            let mut scope = self.store_cache_scope(session, generation, settings)?;
+            if let Some(parts) = scope.as_array_mut() {
+                if parts.len() > 2 {
+                    parts[2] = json!(0);
+                }
+            }
+            let cache_key = json!(["library", page.cursor.clone(), page.limit, revision]);
+            let mut result = self.store_cache.load_cached_page(
+                &scope,
+                &cache_key,
+                24 * 60 * 60 * 1000,
+                params["refresh"] == true,
+                || {
+                    crate::store_catalog_page::fetch_bounded_page(page.limit, |count| {
                 self.check_scope(session,generation)?;
                 self.check_catalog_revision(revision)?;
                 let payload = self.catalog_document(&client, token, LIBRARY_QUERY, json!({
@@ -425,7 +443,16 @@ impl GfnService {
                 result["catalogContext"] = json!(context);
                 result["traversalId"] = json!(traversal);
                 Ok(result)
-            })
+                    })
+                },
+            )?;
+            result["catalogContext"] = json!(context);
+            result["catalogRevision"] = json!(revision);
+            result["traversalId"] = json!(traversal);
+            if result["cacheHit"] == true && result["freshness"] != "stale" {
+                result["freshness"] = json!("cached");
+            }
+            Ok(result)
         })
     }
 
