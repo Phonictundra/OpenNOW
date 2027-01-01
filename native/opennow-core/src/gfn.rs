@@ -18,7 +18,7 @@ use std::env;
 use std::io::Read;
 use std::net::ToSocketAddrs;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(crate) mod catalog;
@@ -154,11 +154,34 @@ pub(crate) fn effective_provider_url(provider: &LoginProvider) -> String {
 
 fn host_resolves(host: &str) -> bool {
     // The port is irrelevant; this only exercises DNS resolution. NXDOMAIN
-    // answers fast, and successes are OS-cached, so the probe stays cheap
-    // next to the HTTPS calls every caller issues afterwards.
-    format!("{host}:443")
-        .to_socket_addrs()
-        .is_ok_and(|mut addresses| addresses.next().is_some())
+    // answers fast, but out-of-footprint stale hosts can stall the resolver
+    // for seconds (Windows retries/timeouts across configured resolvers),
+    // which blocked the RPC queue at startup because callers run on core
+    // request threads. Probe on a background thread with a bounded wait and
+    // cache the verdict for the process lifetime: without a DNS answer in
+    // time we simply engage the same fallback the slow NXDOMAIN would.
+    static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(entries) = cache.lock() {
+        if let Some(cached) = entries.get(host) {
+            return *cached;
+        }
+    }
+    let probe_host = host.to_owned();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let resolves = format!("{probe_host}:443")
+            .to_socket_addrs()
+            .is_ok_and(|mut addresses| addresses.next().is_some());
+        let _ = sender.send(resolves);
+    });
+    let resolves = receiver
+        .recv_timeout(Duration::from_millis(750))
+        .unwrap_or(false);
+    if let Ok(mut entries) = cache.lock() {
+        entries.insert(host.to_owned(), resolves);
+    }
+    resolves
 }
 
 fn effective_provider_url_with(

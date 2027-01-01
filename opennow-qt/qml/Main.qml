@@ -237,7 +237,16 @@ ApplicationWindow {
         interval: 450
         repeat: false
         onTriggered: {
-            if (!window.geometryRestored || window.visibility !== ApplicationWindow.Windowed)
+            if (!window.geometryRestored
+                    || (window.visibility !== ApplicationWindow.Windowed
+                        && window.visibility !== ApplicationWindow.Maximized))
+                return
+            // Persist the maximized state alongside the windowed geometry so
+            // restore can re-maximize after applying the normal rect.
+            const maximized = window.visibility === ApplicationWindow.Maximized
+            if (Boolean(ShellStore.settings.windowMaximized) !== maximized)
+                ShellStore.setSetting("windowMaximized", maximized)
+            if (maximized)
                 return
             const geometry = {windowX: window.x, windowY: window.y,
                 windowWidth: window.width, windowHeight: window.height}
@@ -263,7 +272,13 @@ ApplicationWindow {
         if (activeRoute === "stream")
             fullscreenInputSync.restart()
     }
-    onVisibilityChanged: if (activeRoute === "stream") fullscreenInputSync.restart()
+    onVisibilityChanged: {
+        if (activeRoute === "stream")
+            fullscreenInputSync.restart()
+        if (geometryRestored && (window.visibility === ApplicationWindow.Windowed
+                                 || window.visibility === ApplicationWindow.Maximized))
+            geometrySaveTimer.restart()
+    }
     onActiveChanged: {
         syncInputOwnership()
         if (!active) {
@@ -945,6 +960,8 @@ ApplicationWindow {
                     hasPosition ? settings.windowX : 0, hasPosition ? settings.windowY : 0,
                     Number(settings.windowWidth), Number(settings.windowHeight)), hasPosition)
                 window.geometryRestored = true
+                if (settings.windowMaximized === true)
+                    window.showMaximized()
             }
         }
 

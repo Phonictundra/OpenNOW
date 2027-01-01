@@ -448,6 +448,7 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
 #endif
     if (acceptance->prepareWindow() != EXIT_SUCCESS) return EXIT_FAILURE;
     if (rootWindow && arguments.contains(u"--fullscreen"_s)) rootWindow->showFullScreen();
+    else if (rootWindow && arguments.contains(u"--maximized"_s)) rootWindow->showMaximized();
     else if (rootWindow && !rootWindow->isVisible()) rootWindow->show();
     const auto qmlReadyMs = startupTimer.elapsed();
     controller.handleArguments(arguments);
