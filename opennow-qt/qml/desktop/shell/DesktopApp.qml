@@ -406,6 +406,7 @@ FocusScope {
     onSignInVisibleChanged: focusRestoreTimer.restart()
     onCommandOpenChanged: if (!commandOpen) focusRestoreTimer.restart()
     Component.onCompleted: {
+        CoreClient.logShellDiagnostic("startup-probe desktopapp-completed t=" + Date.now())
         // Initialize synchronously; subsequent resizes are coalesced by the
         // surface-owned timer above.
         root.updateUiScale()

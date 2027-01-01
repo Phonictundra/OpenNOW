@@ -1046,6 +1046,7 @@ QtObject {
     }
 
     function initializeServices() {
+        CoreClient.logShellDiagnostic("startup-probe init-services t=" + Date.now())
         if (!ready)
             return
         if (!signedIn)
@@ -4292,7 +4293,9 @@ QtObject {
             } else if (root.finishArtworkRequest(requestId, result, false)) {
                 return
             } else if (requestId === root.settingsRequestId && result.settings) {
+                CoreClient.logShellDiagnostic("startup-probe settings-accept-begin t=" + Date.now())
                 settingsOwner.acceptSettings(result, true)
+                CoreClient.logShellDiagnostic("startup-probe settings-accept-end t=" + Date.now())
                 root.resolveDirectLaunch()
                 root.showSavedAccountSelection()
                 root.syncDiscordPresence()

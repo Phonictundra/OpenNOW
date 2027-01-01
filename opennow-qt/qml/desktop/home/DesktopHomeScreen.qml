@@ -289,6 +289,7 @@ FocusScope {
     }
 
     Component.onCompleted: {
+        CoreClient.logShellDiagnostic("startup-probe desktophome-completed t=" + Date.now())
         root.loadNewlyAdded()
         root.focusZone = 0
         root.focusIndex = Math.max(0, Math.min(1, ShellStore.focusIndex("desktop-home")))

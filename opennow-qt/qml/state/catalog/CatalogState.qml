@@ -485,6 +485,7 @@ QtObject {
     }
 
     function refreshCatalog(searchQuery, forceRefresh) {
+        coreClient.logShellDiagnostic("startup-probe catalog-refresh t=" + Date.now() + " signedIn=" + signedIn)
         if (!ready || catalogBusy)
             return
         if (forceRefresh !== true)
@@ -897,6 +898,7 @@ QtObject {
     }
 
     function acceptCatalog(result) {
+        coreClient.logShellDiagnostic("startup-probe catalog-accept t=" + Date.now() + " source=" + catalogSource + " games=" + (result.games ? result.games.length : -1))
         root.catalogRequestId = ""
         if (catalogSource !== "account-library") {
             catalogGames = result.games || []

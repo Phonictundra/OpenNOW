@@ -741,6 +741,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        CoreClient.logShellDiagnostic("startup-probe main-completed t=" + Date.now())
         Qt.callLater(() => CoreClient.markUiReady())
         initializeStartupMode()
         updateSessionWindowMode()
