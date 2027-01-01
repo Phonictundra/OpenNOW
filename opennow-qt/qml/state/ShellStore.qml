@@ -3663,6 +3663,7 @@ QtObject {
     }
 
     function acceptAuthEnvelope(payload) {
+        CoreClient.logShellDiagnostic("startup-probe auth-envelope-begin t=" + Date.now())
         const generation = payload.generation === undefined ? authGeneration : Number(payload.generation)
         if (generation < authGeneration)
             return false
@@ -3713,6 +3714,7 @@ QtObject {
             Qt.callLater(root.reloadCatalogForSession)
             if (next) root.startupAccountWaveTimer.restart()
         }
+        CoreClient.logShellDiagnostic("startup-probe auth-envelope-end t=" + Date.now())
         return true
     }
 
@@ -4300,9 +4302,12 @@ QtObject {
                 root.showSavedAccountSelection()
                 root.syncDiscordPresence()
                 root.refreshStreamerDetection(false)
+                CoreClient.logShellDiagnostic("startup-probe settings-handler-end t=" + Date.now())
+                Qt.callLater(() => CoreClient.logShellDiagnostic("startup-probe after-settings-callLater t=" + Date.now()))
             } else if (requestId === root.consoleSurfaceRequestId) {
                 settingsOwner.acceptConsoleSurface(result)
             } else if (requestId === root.providersRequestId) {
+                CoreClient.logShellDiagnostic("startup-probe providers-begin t=" + Date.now())
                 root.providers = result.providers || []
                 root.providersRequestId = ""
                 if (root.selectedProviderIdpId === "" && result.defaultProviderIdpId)
@@ -4321,6 +4326,7 @@ QtObject {
                     root.providerRetryTimer.stop()
                 }
             } else if (requestId === root.authSessionRequestId) {
+                CoreClient.logShellDiagnostic("startup-probe auth-begin t=" + Date.now())
                 root.authSession = result.session || null
                 root.sessionPersistence = result.persistence || "none"
                 root.authState = root.settledAuthState(root.authSession)
@@ -4328,8 +4334,10 @@ QtObject {
                 root.authRestorePending = false
                 if (root.sessionPersistenceMessage !== "")
                     root.accessibilityMessage = root.sessionPersistenceMessage
+                CoreClient.logShellDiagnostic("startup-probe auth-before-reload t=" + Date.now())
                 if (root.authSession && root.catalogSource !== "account-library")
                     root.reloadCatalogForSession()
+                CoreClient.logShellDiagnostic("startup-probe auth-after-reload t=" + Date.now())
                 if (root.authSession)
                     root.startupAccountWaveTimer.restart()
                 else
@@ -4558,6 +4566,7 @@ QtObject {
                 root.sessionEndRequestId = ""
                 root.pendingSessionEnd = null
             } else if (requestId === root.activeSessionRequestId) {
+                CoreClient.logShellDiagnostic("startup-probe session-active-begin t=" + Date.now())
                 root.activeSessionRequestId = ""
                 if (!root.activeSession && !root.pendingSessionEnd)
                     root.acceptStreamingSession(result.session || null)
