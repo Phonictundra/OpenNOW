@@ -214,6 +214,7 @@ impl GfnService {
         let mut result = self.store_cache.load_with_policy(&scope, &json!(["languages"]), params["refresh"] == true, crate::store_cache::CachePolicy {ttl_ms:14 * 24 * 60 * 60 * 1000,allow_stale:true}, || {
             let response = self.store_cache.requests.send(client.post(&self.endpoints.public_graphql)
                 .header(ACCEPT, "application/json")
+                .header("nv-client-id", LCARS_CLIENT_ID)
                 .json(&json!({"query":"{ overallGfnSupportedLanguages { language } }"})), "Supported-language query failed")?;
             let payload = catalog_payload(response, None)?;
             let items = payload["data"]["overallGfnSupportedLanguages"].as_array()

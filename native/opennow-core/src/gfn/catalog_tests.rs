@@ -190,6 +190,9 @@ fn overall_languages_are_anonymous_variable_free_cached_and_truthfully_stale() {
         |_, request| {
             assert!(request.starts_with("POST /public "));
             assert!(!request.to_ascii_lowercase().contains("authorization:"));
+            assert!(request
+                .to_ascii_lowercase()
+                .contains("nv-client-id: ec7e38d4-03af-4b58-b131-cfb0495903ab"));
             let payload: Value =
                 serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
             assert_eq!(
