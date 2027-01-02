@@ -21,6 +21,7 @@
 #endif
 #include "app/SingleInstance.h"
 #include "streaming/StreamVideoItem.h"
+#include "media/LaunchSoundPlayer.h"
 #include "media/ThumbnailGenerator.h"
 
 #include <QGuiApplication>
@@ -226,6 +227,7 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
     application.installEventFilter(&fileOpenFilter);
     ControllerInput controllerInput;
     ThumbnailGenerator thumbnailGenerator;
+    LaunchSoundPlayer launchSoundPlayer;
     Localization localization;
     application.installTranslator(&localization);
     CoreClient coreClient;
@@ -379,6 +381,7 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
     engine.rootContext()->setContextProperty(u"AppController"_s, &controller);
     engine.rootContext()->setContextProperty(u"ControllerInput"_s, &controllerInput);
     engine.rootContext()->setContextProperty(u"ThumbnailGenerator"_s, &thumbnailGenerator);
+    engine.rootContext()->setContextProperty(u"LaunchSounds"_s, &launchSoundPlayer);
     engine.rootContext()->setContextProperty(u"I18n"_s, &localization);
     engine.rootContext()->setContextProperty(u"CoreClient"_s, &coreClient);
     engine.rootContext()->setContextProperty(u"GraphicsDevices"_s, &graphicsDevices);

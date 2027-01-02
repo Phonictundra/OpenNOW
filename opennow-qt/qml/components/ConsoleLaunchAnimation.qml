@@ -10,6 +10,10 @@ Item {
 
     property bool reducedMotion: false
     property bool soundEnabled: false
+    // On Windows the cues play through the native LaunchSounds helper
+    // (winmm PlaySound); creating SoundEffect objects there would enumerate
+    // audio endpoints on the GUI thread during startup.
+    readonly property bool useNativeWinSound: Qt.platform.os === "windows"
     property bool destinationReady: false
     property bool presentationReady: true
     property string statusText: ""
@@ -202,14 +206,32 @@ Item {
         function cue(name) {
             if (!root.soundEnabled || skipped)
                 return
-            const sound = name === "air" ? airSound : openSound
+            if (root.useNativeWinSound) {
+                if (typeof LaunchSounds !== "undefined") {
+                    if (name === "air")
+                        LaunchSounds.playAir()
+                    else
+                        LaunchSounds.playOpen()
+                }
+                return
+            }
+            const sound = name === "air" ? airLoader.item : openLoader.item
+            if (!sound)
+                return
             soundFade.stop()
             sound.volume = 1
             sound.play()
         }
 
         function silence() {
-            if (airSound.playing || openSound.playing)
+            if (root.useNativeWinSound) {
+                if (typeof LaunchSounds !== "undefined")
+                    LaunchSounds.stopAll()
+                return
+            }
+            const air = airLoader.item
+            const opening = openLoader.item
+            if ((air && air.playing) || (opening && opening.playing))
                 soundFade.restart()
         }
 
@@ -370,22 +392,32 @@ Item {
         }
     }
 
-    SoundEffect {
-        id: airSound
-        objectName: "launchAirSound"
-        source: root.soundEnabled ? "qrc:/qt/qml/OpenNOW/res/sounds/launch-air.wav" : ""
+    Loader {
+        id: airLoader
+        active: !root.useNativeWinSound
+        sourceComponent: Component {
+            SoundEffect {
+                objectName: "launchAirSound"
+                source: root.soundEnabled ? "qrc:/qt/qml/OpenNOW/res/sounds/launch-air.wav" : ""
+            }
+        }
     }
-    SoundEffect {
-        id: openSound
-        objectName: "launchOpenSound"
-        source: root.soundEnabled ? "qrc:/qt/qml/OpenNOW/res/sounds/launch-open.wav" : ""
+    Loader {
+        id: openLoader
+        active: !root.useNativeWinSound
+        sourceComponent: Component {
+            SoundEffect {
+                objectName: "launchOpenSound"
+                source: root.soundEnabled ? "qrc:/qt/qml/OpenNOW/res/sounds/launch-open.wav" : ""
+            }
+        }
     }
     SequentialAnimation {
         id: soundFade
         ParallelAnimation {
-            NumberAnimation { target: airSound; property: "volume"; to: 0; duration: 60 }
-            NumberAnimation { target: openSound; property: "volume"; to: 0; duration: 60 }
+            NumberAnimation { target: airLoader.item; property: "volume"; to: 0; duration: 60 }
+            NumberAnimation { target: openLoader.item; property: "volume"; to: 0; duration: 60 }
         }
-        ScriptAction { script: { airSound.stop(); openSound.stop() } }
+        ScriptAction { script: { if (airLoader.item) airLoader.item.stop(); if (openLoader.item) openLoader.item.stop() } }
     }
 }

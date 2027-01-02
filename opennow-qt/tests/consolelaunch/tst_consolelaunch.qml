@@ -65,13 +65,21 @@ TestCase {
         launch.start("cold")
         const air = findChild(launch, "launchAirSound")
         const opening = findChild(launch, "launchOpenSound")
-        verify(air !== null)
-        verify(opening !== null)
-        compare(String(air.source), "")
-        compare(String(opening.source), "")
+        if (Qt.platform.os === "windows") {
+            // Windows plays cues through LaunchSounds; no SoundEffect exists.
+            verify(air === null)
+            verify(opening === null)
+        } else {
+            verify(air !== null)
+            verify(opening !== null)
+            compare(String(air.source), "")
+            compare(String(opening.source), "")
+        }
         tryCompare(launch, "active", false, 2000)
-        compare(air.playing, false)
-        compare(opening.playing, false)
+        if (air !== null)
+            compare(air.playing, false)
+        if (opening !== null)
+            compare(opening.playing, false)
     }
 
     function test_coldWaitsForRenderableDestination() {

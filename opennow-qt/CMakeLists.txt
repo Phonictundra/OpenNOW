@@ -100,6 +100,9 @@ if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$")
 elseif(APPLE)
     target_link_libraries(opennow-qt PRIVATE Qt6::Svg)
 endif()
+if(WIN32)
+    target_link_libraries(opennow-qt PRIVATE winmm)
+endif()
 
 include(cmake/WindowsRuntime.cmake)
 

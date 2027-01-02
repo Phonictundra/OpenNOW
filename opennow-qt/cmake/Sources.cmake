@@ -99,6 +99,8 @@ qt_add_executable(opennow-qt
     src/input/WindowWheelRegion.h
     src/localization/Localization.cpp
     src/localization/Localization.h
+    src/media/LaunchSoundPlayer.cpp
+    src/media/LaunchSoundPlayer.h
     src/media/ThumbnailGenerator.cpp
     src/media/ThumbnailGenerator.h
     ${OPENNOW_STREAM_RUNTIME_SOURCES}
